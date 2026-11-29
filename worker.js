@@ -13,18 +13,11 @@ const WIN_LINES = [
   [2, 4, 6]
 ];
 
-const DEFAULT_METERED_USERNAME = "1176eedd6d74aa647f55129f";
-const DEFAULT_METERED_CREDENTIAL = "ui23lTtzXzs+S9Iq";
-const DEFAULT_TURN_LIMIT_MB = 480;
+const DEFAULT_USAGE_THRESHOLD_GB = 0.51;
 const BYTES_PER_MB = 1024 * 1024;
 
-const DEFAULT_PASTEFY_API_KEY =
-  "cGtzAjhCUnFoVVaC33USW3AkgrrP2ODpXT44eiopqVwDNMAfgvxzF7qQgtsb";
-const DEFAULT_PASTEFY_PASTE_ID = "fKPMN7uS";
-const DEFAULT_PASTEFY_PART_NAME = "matered-credenciais";
-
-let memoryAccountsCache = {
-  items: null,
+let memoryPastefyCache = {
+  config: null,
   expiresAt: 0
 };
 
@@ -69,7 +62,51 @@ async function readJson(request) {
   }
 }
 
-function parsePastefyAccounts(rawText) {
+function getTodayDateStr(nowMs = Date.now()) {
+  return new Date(nowMs).toISOString().slice(0, 10);
+}
+
+function getNextMonthResetDateStr(referenceDateStr = null) {
+  const base = referenceDateStr
+    ? new Date(`${referenceDateStr}T00:00:00Z`)
+    : new Date();
+  const year = base.getUTCFullYear();
+  const month = base.getUTCMonth();
+  const nextReset = new Date(Date.UTC(year, month + 1, 1));
+  return nextReset.toISOString().slice(0, 10);
+}
+
+function hasCycleResetReached(reiniciaEmStr, referenceDateStr = null) {
+  if (!reiniciaEmStr) return false;
+  const refStr = referenceDateStr || getTodayDateStr();
+  return refStr >= String(reiniciaEmStr).slice(0, 10);
+}
+
+function resolvePastefyTargets(env) {
+  const rawUrl = String(env.PASTEFY_ACCOUNTS_URL || env.METERED_ACCOUNTS_URL || "").trim();
+  const pasteId = String(env.PASTEFY_PASTE_ID || "").trim();
+  const apiKey = String(env.PASTEFY_API_KEY || "").trim();
+
+  let resolvedUrl = rawUrl;
+  let resolvedId = pasteId;
+
+  if (!resolvedId && resolvedUrl) {
+    const match = resolvedUrl.match(/pastefy\.app\/([A-Za-z0-9_-]+)/i);
+    if (match) resolvedId = match[1];
+  }
+
+  if (!resolvedUrl && resolvedId) {
+    resolvedUrl = `https://pastefy.app/${encodeURIComponent(resolvedId)}/raw`;
+  }
+
+  return {
+    url: resolvedUrl,
+    pasteId: resolvedId,
+    apiKey
+  };
+}
+
+function parsePastefyPayload(rawText) {
   let data = typeof rawText === "string" ? JSON.parse(rawText) : rawText;
 
   if (Array.isArray(data) && data[0]?.contents !== undefined) {
@@ -78,203 +115,297 @@ function parsePastefyAccounts(rawText) {
     data = JSON.parse(data.contents);
   }
 
-  if (!Array.isArray(data) || data.length === 0) {
-    throw new Error("Lista de credenciais no Pastefy inválida ou vazia.");
+  const rawList = Array.isArray(data)
+    ? data
+    : Array.isArray(data?.contas)
+      ? data.contas
+      : Array.isArray(data?.accounts)
+        ? data.accounts
+        : [];
+
+  if (!Array.isArray(rawList) || rawList.length === 0) {
+    throw new Error("Lista de contas no Pastefy inválida ou vazia.");
   }
 
-  const valid = data
-    .map((item, idx) => ({
-      label: String(item?.label || `Conta_${idx + 1}`),
-      username: String(item?.username || "").trim(),
-      credential: String(item?.credential || "").trim()
-    }))
-    .filter((acc) => acc.username && acc.credential);
+  const thresholdGb = Number(
+    data?.limiteGb ?? data?.thresholdGb ?? DEFAULT_USAGE_THRESHOLD_GB
+  ) || DEFAULT_USAGE_THRESHOLD_GB;
 
-  if (valid.length === 0) {
-    throw new Error("Nenhuma credencial válida encontrada no Pastefy.");
+  const cacheSeconds = Math.max(
+    10,
+    Number(data?.cacheSeconds ?? data?.cacheSegundos ?? 60) || 60
+  );
+
+  const isWrappedObject = !Array.isArray(data) && data && typeof data === "object";
+  const todayStr = getTodayDateStr();
+  const defaultReset = getNextMonthResetDateStr(todayStr);
+
+  const accounts = rawList
+    .map((item, idx) => {
+      const domain = String(item?.dominio || item?.domain || item?.host || "")
+        .replace(/^https?:\/\//i, "")
+        .replace(/\/+$/, "")
+        .trim();
+      const secretKey = String(item?.secretKey || item?.secret_key || "").trim();
+      const username = String(item?.username || "").trim();
+      const credential = item?.credential !== undefined && item?.credential !== null
+        ? String(item.credential).trim()
+        : "";
+      let status = item?.status === "unavailable" ? "unavailable" : "active";
+      let reiniciaEm = String(item?.reiniciaEm || item?.reinicia_em || defaultReset).trim();
+
+      if (status === "unavailable" && reiniciaEm && hasCycleResetReached(reiniciaEm, todayStr)) {
+        status = "active";
+        reiniciaEm = getNextMonthResetDateStr(todayStr);
+      }
+
+      const prefix = domain ? domain.split(".")[0] : `Conta_${idx + 1}`;
+
+      return {
+        id: idx + 1,
+        label: String(item?.label || item?.nome || prefix),
+        domain,
+        secretKey,
+        username,
+        credential,
+        status,
+        reiniciaEm
+      };
+    })
+    .filter((acc) => acc.username && (acc.credential || acc.secretKey || acc.domain));
+
+  if (accounts.length === 0) {
+    throw new Error("Nenhuma conta válida encontrada no Pastefy.");
   }
 
-  return valid;
+  return {
+    accounts,
+    thresholdGb,
+    cacheSeconds,
+    isWrappedObject,
+    wrapperMeta: isWrappedObject ? data : null
+  };
 }
 
-async function getMeteredAccounts(env) {
+function serializePastefyPayload(configState) {
+  const formattedAccounts = configState.accounts.map((acc) => ({
+    dominio: acc.domain || "",
+    secretKey: acc.secretKey || "",
+    username: acc.username || "",
+    credential: acc.credential || "",
+    status: acc.status === "unavailable" ? "unavailable" : "active",
+    reiniciaEm: acc.reiniciaEm || getNextMonthResetDateStr()
+  }));
+
+  if (configState.isWrappedObject) {
+    return JSON.stringify(
+      {
+        ...(configState.wrapperMeta || {}),
+        limiteGb: configState.thresholdGb,
+        contas: formattedAccounts
+      },
+      null,
+      2
+    );
+  }
+
+  return JSON.stringify(formattedAccounts, null, 2);
+}
+
+async function loadPastefyConfig(env, bypassCache = false) {
+  const { url: pastefyUrl } = resolvePastefyTargets(env);
+  if (!pastefyUrl) {
+    throw new Error("URL do Pastefy não configurada no ambiente (PASTEFY_ACCOUNTS_URL).");
+  }
+
   const now = Date.now();
-  if (memoryAccountsCache.items && memoryAccountsCache.items.length > 0 && now < memoryAccountsCache.expiresAt) {
-    return memoryAccountsCache.items;
+  if (!bypassCache && memoryPastefyCache.config && now < memoryPastefyCache.expiresAt) {
+    return memoryPastefyCache.config;
   }
 
-  const ttlSec = Math.max(30, Number(env.METERED_CACHE_SECONDS || 300) || 300);
-  const pastefyUrl = String(env.METERED_ACCOUNTS_URL || "").trim();
+  const cache = caches.default;
+  const cacheKey = new Request(`https://cache.internal/pastefy-config?u=${encodeURIComponent(pastefyUrl)}`);
 
-  if (pastefyUrl) {
-    try {
-      const cache = caches.default;
-      const cacheKey = new Request(`https://cache.internal/pastefy-metered?u=${encodeURIComponent(pastefyUrl)}`);
-      const cachedResp = await cache.match(cacheKey);
-
-      if (cachedResp) {
-        const text = await cachedResp.text();
-        const parsed = parsePastefyAccounts(text);
-        memoryAccountsCache = { items: parsed, expiresAt: now + ttlSec * 1000 };
-        return parsed;
-      }
-
-      const resp = await fetch(pastefyUrl, {
-        headers: { "Accept": "application/json, text/plain;q=0.9" },
-        cf: { cacheTtl: ttlSec, cacheEverything: true }
-      });
-
-      if (!resp.ok) {
-        throw new Error(`HTTP ${resp.status} ao buscar Pastefy`);
-      }
-
-      const text = await resp.text();
-      const parsed = parsePastefyAccounts(text);
-
-      await cache.put(
-        cacheKey,
-        new Response(JSON.stringify(parsed), {
-          headers: {
-            "Content-Type": "application/json; charset=utf-8",
-            "Cache-Control": `public, max-age=${ttlSec}`
-          }
-        })
-      );
-
-      memoryAccountsCache = { items: parsed, expiresAt: now + ttlSec * 1000 };
+  if (!bypassCache) {
+    const cachedResp = await cache.match(cacheKey);
+    if (cachedResp) {
+      const text = await cachedResp.text();
+      const parsed = parsePastefyPayload(text);
+      memoryPastefyCache = {
+        config: parsed,
+        expiresAt: now + parsed.cacheSeconds * 1000
+      };
       return parsed;
-    } catch (_) {
-      if (memoryAccountsCache.items && memoryAccountsCache.items.length > 0) {
-        return memoryAccountsCache.items;
-      }
     }
   }
 
-  return [
-    {
-      label: "Conta_1",
-      username: env.TURN_USERNAME ? String(env.TURN_USERNAME) : DEFAULT_METERED_USERNAME,
-      credential: env.TURN_CREDENTIAL ? String(env.TURN_CREDENTIAL) : DEFAULT_METERED_CREDENTIAL
-    }
-  ];
+  const resp = await fetch(pastefyUrl, {
+    headers: { "Accept": "application/json, text/plain;q=0.9" },
+    cf: { cacheTtl: bypassCache ? 0 : 60, cacheEverything: !bypassCache }
+  });
+
+  if (!resp.ok) {
+    throw new Error(`HTTP ${resp.status} ao buscar dados no Pastefy.`);
+  }
+
+  const text = await resp.text();
+  const parsed = parsePastefyPayload(text);
+
+  await cache.put(
+    cacheKey,
+    new Response(text, {
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": `public, max-age=${parsed.cacheSeconds}`
+      }
+    })
+  );
+
+  memoryPastefyCache = {
+    config: parsed,
+    expiresAt: now + parsed.cacheSeconds * 1000
+  };
+
+  return parsed;
+}
+
+async function syncPastefyConfig(env, configState) {
+  const { pasteId, apiKey } = resolvePastefyTargets(env);
+  if (!apiKey || !pasteId) {
+    return false;
+  }
+
+  const content = serializePastefyPayload(configState);
+
+  const resp = await fetch(`https://pastefy.app/api/v2/paste/${encodeURIComponent(pasteId)}`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({ content })
+  });
+
+  if (!resp.ok) {
+    return false;
+  }
+
+  memoryPastefyCache = {
+    config: configState,
+    expiresAt: Date.now() + (configState.cacheSeconds || 60) * 1000
+  };
+
+  const cache = caches.default;
+  const { url: pastefyUrl } = resolvePastefyTargets(env);
+  if (pastefyUrl) {
+    const cacheKey = new Request(`https://cache.internal/pastefy-config?u=${encodeURIComponent(pastefyUrl)}`);
+    await cache.put(
+      cacheKey,
+      new Response(content, {
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": `public, max-age=${configState.cacheSeconds || 60}`
+        }
+      })
+    );
+  }
+
+  return true;
 }
 
 function buildIceServersForAccount(account) {
   const turnUser = account.username;
-  const turnPass = account.credential;
+  const turnPass = account.credential || account.secretKey;
+  const relayHost = "global.relay.metered.ca";
 
   return [
     { urls: "stun:stun.relay.metered.ca:80" },
     { urls: "stun:stun.cloudflare.com:3478" },
     {
-      urls: "turn:global.relay.metered.ca:80",
+      urls: `turn:${relayHost}:80`,
       username: turnUser,
       credential: turnPass
     },
     {
-      urls: "turn:global.relay.metered.ca:80?transport=tcp",
+      urls: `turn:${relayHost}:80?transport=tcp`,
       username: turnUser,
       credential: turnPass
     },
     {
-      urls: "turn:global.relay.metered.ca:443",
+      urls: `turn:${relayHost}:443`,
       username: turnUser,
       credential: turnPass
     },
     {
-      urls: "turns:global.relay.metered.ca:443?transport=tcp",
+      urls: `turns:${relayHost}:443?transport=tcp`,
       username: turnUser,
       credential: turnPass
     }
   ];
 }
 
-function getCycleKeyAndDaysRemaining(nowMs = Date.now()) {
+function getCycleKeyAndDaysRemaining(nowMs = Date.now(), resetDateStr = null) {
   const now = new Date(nowMs);
   const year = now.getUTCFullYear();
   const month = now.getUTCMonth();
   const cycleKey = `${year}-${String(month + 1).padStart(2, "0")}`;
-  const nextMonthStartUtc = Date.UTC(year, month + 1, 1, 0, 0, 0, 0);
-  const daysRemaining = Math.max(1, Math.ceil((nextMonthStartUtc - nowMs) / 86400000));
+
+  let targetMs = Date.UTC(year, month + 1, 1, 0, 0, 0, 0);
+  if (resetDateStr) {
+    const parsedReset = Date.parse(`${resetDateStr}T00:00:00Z`);
+    if (Number.isFinite(parsedReset) && parsedReset > nowMs) {
+      targetMs = parsedReset;
+    }
+  }
+
+  const daysRemaining = Math.max(1, Math.ceil((targetMs - nowMs) / 86400000));
   return { cycleKey, daysRemaining };
 }
 
-async function fetchRealMeteredUsage(env) {
-  const appName = String(env.METERED_APP_NAME || "onybye").trim();
-  const secretKey = String(env.METERED_SECRET_KEY || "").trim();
-
+async function fetchRealMeteredUsageForAccount(account, thresholdGb) {
+  const secretKey = String(account?.secretKey || "").trim();
   if (!secretKey) return null;
+
+  const domain = String(account?.domain || "").trim();
+  const appName = domain ? domain.replace(/\.metered\.live$/i, "") : "";
+  if (!appName) return null;
 
   try {
     const resp = await fetch(
-      `https://${encodeURIComponent(appName)}.metered.live/api/v1/turn/current_usage?secretKey=${encodeURIComponent(secretKey)}`,
-      { cf: { cacheTtl: 60, cacheEverything: true } }
+      `https://${encodeURIComponent(appName)}.metered.live/api/v2/turn/usage_daily_by_user?secretKey=${encodeURIComponent(secretKey)}`,
+      { cf: { cacheTtl: 30, cacheEverything: true } }
     );
-
     if (!resp.ok) return null;
 
-    const data = await resp.json();
-    const limitMb = Math.round((Number(data.quotaInGB) || 0.5) * 1000);
-    const usedMb = Number(((Number(data.usageInGB) || 0) * 1000).toFixed(2));
+    const payload = await resp.json();
+    const days = Array.isArray(payload?.data) ? payload.data : [];
+    let maxSingleGb = 0;
+    let totalGb = 0;
+
+    for (const day of days) {
+      for (const u of day?.usage || []) {
+        const gb = Number(u?.usageInGB) || 0;
+        if (gb > maxSingleGb) maxSingleGb = gb;
+        totalGb += gb;
+      }
+    }
+
+    const limitMb = Math.round(thresholdGb * 1024);
+    const usedGb = Math.max(maxSingleGb, totalGb);
+    const usedMb = Number((usedGb * 1024).toFixed(2));
     const remainingMb = Math.max(0, Number((limitMb - usedMb).toFixed(2)));
 
     return {
+      usedGb,
       usedMb,
       remainingMb,
       limitMb,
-      exhausted: remainingMb <= 5
+      thresholdGb,
+      exhausted: maxSingleGb >= thresholdGb || totalGb >= thresholdGb
     };
   } catch {
     return null;
   }
-}
-
-async function syncQuotaToPastefy(env, snapshot) {
-  const apiKey = String(env.PASTEFY_API_KEY || DEFAULT_PASTEFY_API_KEY).trim();
-  const pasteId = String(env.PASTEFY_PASTE_ID || DEFAULT_PASTEFY_PASTE_ID).trim();
-  const partName = String(env.PASTEFY_PART_NAME || DEFAULT_PASTEFY_PART_NAME).trim();
-
-  if (!apiKey || !pasteId) return;
-
-  const usedMb = Number(snapshot?.usedMb ?? 0);
-  const limitMb = Number(snapshot?.limitMb ?? DEFAULT_TURN_LIMIT_MB);
-  const remainingMb = Number(
-    snapshot?.remainingMb ?? Math.max(0, Number((limitMb - usedMb).toFixed(2)))
-  );
-
-  const payload = {
-    updatedAt: new Date().toISOString(),
-    source: snapshot?.source || "ice-config",
-    accountLabel: snapshot?.accountLabel || "Conta_1",
-    username: snapshot?.username || "",
-    usedMb,
-    remainingMb,
-    limitMb,
-    daysRemaining: Number(snapshot?.daysRemaining ?? 0),
-    exhausted: Boolean(snapshot?.exhausted)
-  };
-
-  const formatted = JSON.stringify(payload, null, 2);
-
-  try {
-    await fetch(`https://pastefy.app/api/v2/paste/${encodeURIComponent(pasteId)}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${apiKey}`
-      },
-      body: JSON.stringify({
-        title: "ONY Metered TURN Quota",
-        content: formatted,
-        parts: [
-          {
-            name: partName,
-            content: formatted
-          }
-        ]
-      })
-    });
-  } catch (_) {}
 }
 
 export class LobbyManager extends DurableObject {
@@ -292,44 +423,67 @@ export class LobbyManager extends DurableObject {
     });
   }
 
-  ensureTurnCycle(accounts, env) {
-    const { cycleKey, daysRemaining } = getCycleKeyAndDaysRemaining();
-    const limitMb = Math.max(50, Number(env.TURN_QUOTA_LIMIT_MB || DEFAULT_TURN_LIMIT_MB) || DEFAULT_TURN_LIMIT_MB);
+  ensureTurnCycle(configState) {
+    const accounts = configState.accounts;
+    const todayStr = getTodayDateStr();
+    const { cycleKey } = getCycleKeyAndDaysRemaining();
+    const limitMb = Math.max(10, Math.round((configState.thresholdGb || DEFAULT_USAGE_THRESHOLD_GB) * 1024));
+    let listChanged = false;
 
     if (this.turnQuota.cycleKey !== cycleKey) {
-      const envIdx = Math.max(0, Number(env.ACTIVE_TURN_INDEX || 0) || 0);
       this.turnQuota = {
         cycleKey,
-        activeIndex: envIdx % Math.max(1, accounts.length),
+        activeIndex: 0,
         accounts: {}
       };
     }
 
     for (let i = 0; i < accounts.length; i++) {
       const acc = accounts[i];
-      if (!this.turnQuota.accounts[acc.username]) {
-        this.turnQuota.accounts[acc.username] = {
+      if (acc.status === "unavailable" && acc.reiniciaEm && hasCycleResetReached(acc.reiniciaEm, todayStr)) {
+        acc.status = "active";
+        acc.reiniciaEm = getNextMonthResetDateStr(todayStr);
+        listChanged = true;
+      }
+
+      const key = acc.username || acc.domain || `acc_${i}`;
+      if (!this.turnQuota.accounts[key]) {
+        this.turnQuota.accounts[key] = {
           label: acc.label || `Conta_${i + 1}`,
           bytesUsed: 0,
-          exhausted: false,
+          exhausted: acc.status === "unavailable",
           failures: 0,
           updatedAt: Date.now()
         };
       } else {
-        this.turnQuota.accounts[acc.username].label = acc.label || `Conta_${i + 1}`;
+        this.turnQuota.accounts[key].label = acc.label || `Conta_${i + 1}`;
+        if (acc.status === "unavailable") {
+          this.turnQuota.accounts[key].exhausted = true;
+        } else if (acc.status === "active" && !hasCycleResetReached(acc.reiniciaEm, todayStr)) {
+          this.turnQuota.accounts[key].exhausted = false;
+        }
       }
     }
 
     let safeIdx = Math.max(0, Number(this.turnQuota.activeIndex) || 0) % accounts.length;
-    if (this.turnQuota.accounts[accounts[safeIdx].username]?.exhausted) {
-      const nextAvailable = accounts.findIndex((a) => !this.turnQuota.accounts[a.username]?.exhausted);
+    const isUnavailable = (idx) => {
+      const a = accounts[idx];
+      const k = a.username || a.domain || `acc_${idx}`;
+      return a.status === "unavailable" || Boolean(this.turnQuota.accounts[k]?.exhausted);
+    };
+
+    if (isUnavailable(safeIdx)) {
+      const nextAvailable = accounts.findIndex((_, idx) => !isUnavailable(idx));
       if (nextAvailable !== -1) {
         safeIdx = nextAvailable;
         this.turnQuota.activeIndex = safeIdx;
       }
     }
 
-    return { safeIdx, limitMb, daysRemaining };
+    const activeAccount = accounts[safeIdx];
+    const { daysRemaining } = getCycleKeyAndDaysRemaining(Date.now(), activeAccount?.reiniciaEm);
+
+    return { safeIdx, limitMb, daysRemaining, listChanged };
   }
 
   async fetch(request) {
@@ -337,47 +491,76 @@ export class LobbyManager extends DurableObject {
     const url = new URL(request.url);
 
     if (url.pathname === "/internal/ice-config" && request.method === "GET") {
-      const accounts = await getMeteredAccounts(this.env);
-      const { safeIdx, limitMb, daysRemaining } = this.ensureTurnCycle(accounts, this.env);
-      const rawIdx = url.searchParams.get("account");
       const forceRefresh = url.searchParams.get("force") === "1";
+      const configState = await loadPastefyConfig(this.env, forceRefresh);
+      const accounts = configState.accounts;
+      let { safeIdx, limitMb, listChanged } = this.ensureTurnCycle(configState);
+      const rawIdx = url.searchParams.get("account");
 
       let chosenIdx = safeIdx;
       if (rawIdx !== null && rawIdx !== "") {
         chosenIdx = Math.max(0, Number(rawIdx) || 0) % accounts.length;
-      } else if (forceRefresh && this.turnQuota.accounts[accounts[safeIdx].username]?.exhausted) {
-        const nextIdx = accounts.findIndex((a) => !this.turnQuota.accounts[a.username]?.exhausted);
+      }
+
+      const selected = accounts[chosenIdx];
+      const key = selected.username || selected.domain || `acc_${chosenIdx}`;
+      const rec = this.turnQuota.accounts[key] || { bytesUsed: 0, exhausted: false };
+
+      const realUsage = await fetchRealMeteredUsageForAccount(selected, configState.thresholdGb);
+      if (realUsage && realUsage.exhausted && selected.status !== "unavailable") {
+        selected.status = "unavailable";
+        selected.reiniciaEm = selected.reiniciaEm || getNextMonthResetDateStr();
+        rec.exhausted = true;
+        this.turnQuota.accounts[key] = rec;
+        listChanged = true;
+
+        const nextIdx = accounts.findIndex(
+          (a, idx) => idx !== chosenIdx && a.status === "active" && !this.turnQuota.accounts[a.username || a.domain || `acc_${idx}`]?.exhausted
+        );
         if (nextIdx !== -1) {
           chosenIdx = nextIdx;
           this.turnQuota.activeIndex = nextIdx;
         }
       }
 
+      if (listChanged) {
+        await syncPastefyConfig(this.env, configState);
+      }
+
       await this.ctx.storage.put("turnQuota", this.turnQuota);
-      const selected = accounts[chosenIdx];
-      const rec = this.turnQuota.accounts[selected.username] || { bytesUsed: 0, exhausted: false };
-      const usedMb = Number(((rec.bytesUsed || 0) / BYTES_PER_MB).toFixed(2));
+
+      const finalAcc = accounts[chosenIdx];
+      const finalKey = finalAcc.username || finalAcc.domain || `acc_${chosenIdx}`;
+      const finalRec = this.turnQuota.accounts[finalKey] || { bytesUsed: 0, exhausted: false };
+      const usedMb = realUsage && finalAcc === selected
+        ? realUsage.usedMb
+        : Number(((finalRec.bytesUsed || 0) / BYTES_PER_MB).toFixed(2));
       const remainingMb = Math.max(0, Number((limitMb - usedMb).toFixed(2)));
+      const { daysRemaining } = getCycleKeyAndDaysRemaining(Date.now(), finalAcc.reiniciaEm);
 
       return json({
         ok: true,
         accountIndex: chosenIdx,
         totalAccounts: accounts.length,
-        accountLabel: selected.label || `Conta_${chosenIdx + 1}`,
-        username: selected.username,
+        accountLabel: finalAcc.label || `Conta_${chosenIdx + 1}`,
+        domain: finalAcc.domain || "",
+        username: finalAcc.username,
+        status: finalAcc.status,
+        reiniciaEm: finalAcc.reiniciaEm,
         usedMb,
         remainingMb,
         limitMb,
         daysRemaining,
-        exhausted: Boolean(rec.exhausted),
-        iceServers: buildIceServersForAccount(selected)
+        exhausted: finalAcc.status === "unavailable" || Boolean(finalRec.exhausted),
+        iceServers: buildIceServersForAccount(finalAcc)
       });
     }
 
     if (url.pathname === "/internal/ice-config/report-failure" && request.method === "POST") {
       const body = await readJson(request);
-      const accounts = await getMeteredAccounts(this.env);
-      const { safeIdx, limitMb, daysRemaining } = this.ensureTurnCycle(accounts, this.env);
+      const configState = await loadPastefyConfig(this.env, true);
+      const accounts = configState.accounts;
+      let { safeIdx, limitMb, listChanged } = this.ensureTurnCycle(configState);
 
       const reportedUser = String(body?.username || accounts[safeIdx].username || "").trim();
       const reason = String(body?.reason || "ice_failed").slice(0, 80);
@@ -387,7 +570,8 @@ export class LobbyManager extends DurableObject {
       if (failedIdx === -1) failedIdx = safeIdx;
 
       const failedAcc = accounts[failedIdx];
-      const failedRec = this.turnQuota.accounts[failedAcc.username] || {
+      const failedKey = failedAcc.username || failedAcc.domain || `acc_${failedIdx}`;
+      const failedRec = this.turnQuota.accounts[failedKey] || {
         label: failedAcc.label || `Conta_${failedIdx + 1}`,
         bytesUsed: 0,
         exhausted: false,
@@ -398,61 +582,82 @@ export class LobbyManager extends DurableObject {
       failedRec.lastReason = reason;
       failedRec.updatedAt = Date.now();
 
-      const shouldMarkExhausted = force || failedRec.failures >= 2 || /quota|limit|401|407|exhaust/i.test(reason);
-      if (shouldMarkExhausted) {
+      const shouldMarkUnavailable = force || failedRec.failures >= 2 || /quota|limit|401|407|exhaust/i.test(reason);
+      if (shouldMarkUnavailable) {
         failedRec.exhausted = true;
+        failedAcc.status = "unavailable";
+        failedAcc.reiniciaEm = failedAcc.reiniciaEm || getNextMonthResetDateStr();
+        listChanged = true;
       }
-      this.turnQuota.accounts[failedAcc.username] = failedRec;
+      this.turnQuota.accounts[failedKey] = failedRec;
 
-      let nextIdx = (failedIdx + 1) % accounts.length;
+      let nextIdx = -1;
       for (let offset = 1; offset <= accounts.length; offset++) {
         const candidateIdx = (failedIdx + offset) % accounts.length;
-        const candUser = accounts[candidateIdx].username;
-        if (!this.turnQuota.accounts[candUser]?.exhausted) {
+        const candAcc = accounts[candidateIdx];
+        const candKey = candAcc.username || candAcc.domain || `acc_${candidateIdx}`;
+        if (candAcc.status === "active" && !this.turnQuota.accounts[candKey]?.exhausted) {
           nextIdx = candidateIdx;
           break;
         }
       }
 
-      if (accounts.every((a) => this.turnQuota.accounts[a.username]?.exhausted)) {
-        for (const a of accounts) {
-          if (this.turnQuota.accounts[a.username]) {
-            this.turnQuota.accounts[a.username].exhausted = false;
-            this.turnQuota.accounts[a.username].failures = 0;
+      if (nextIdx === -1) {
+        const nextReset = getNextMonthResetDateStr();
+        for (let i = 0; i < accounts.length; i++) {
+          const a = accounts[i];
+          const k = a.username || a.domain || `acc_${i}`;
+          a.status = "active";
+          a.reiniciaEm = nextReset;
+          if (this.turnQuota.accounts[k]) {
+            this.turnQuota.accounts[k].exhausted = false;
+            this.turnQuota.accounts[k].failures = 0;
           }
         }
         nextIdx = (failedIdx + 1) % accounts.length;
+        listChanged = true;
       }
 
       this.turnQuota.activeIndex = nextIdx;
+
+      if (listChanged) {
+        await syncPastefyConfig(this.env, configState);
+      }
+
       await this.ctx.storage.put("turnQuota", this.turnQuota);
 
       const nextAcc = accounts[nextIdx];
-      const nextRec = this.turnQuota.accounts[nextAcc.username] || { bytesUsed: 0, exhausted: false };
+      const nextKey = nextAcc.username || nextAcc.domain || `acc_${nextIdx}`;
+      const nextRec = this.turnQuota.accounts[nextKey] || { bytesUsed: 0, exhausted: false };
       const usedMb = Number(((nextRec.bytesUsed || 0) / BYTES_PER_MB).toFixed(2));
       const remainingMb = Math.max(0, Number((limitMb - usedMb).toFixed(2)));
+      const { daysRemaining } = getCycleKeyAndDaysRemaining(Date.now(), nextAcc.reiniciaEm);
 
       return json({
         ok: true,
-        markedExhausted: shouldMarkExhausted,
+        markedExhausted: shouldMarkUnavailable,
         accountIndex: nextIdx,
         totalAccounts: accounts.length,
         nextUsername: nextAcc.username,
         nextAccountLabel: nextAcc.label || `Conta_${nextIdx + 1}`,
         accountLabel: nextAcc.label || `Conta_${nextIdx + 1}`,
+        domain: nextAcc.domain || "",
+        status: nextAcc.status,
+        reiniciaEm: nextAcc.reiniciaEm,
         usedMb,
         remainingMb,
         limitMb,
         daysRemaining,
-        exhausted: Boolean(nextRec.exhausted),
+        exhausted: nextAcc.status === "unavailable" || Boolean(nextRec.exhausted),
         iceServers: buildIceServersForAccount(nextAcc)
       });
     }
 
     if (url.pathname === "/internal/ice-config/usage" && request.method === "POST") {
       const body = await readJson(request);
-      const accounts = await getMeteredAccounts(this.env);
-      const { safeIdx, limitMb, daysRemaining } = this.ensureTurnCycle(accounts, this.env);
+      const configState = await loadPastefyConfig(this.env, false);
+      const accounts = configState.accounts;
+      let { safeIdx, limitMb, listChanged } = this.ensureTurnCycle(configState);
 
       const targetUser = String(body?.username || accounts[safeIdx].username || "").trim();
       const deltaBytes = Math.max(0, Number(body?.bytes) || 0);
@@ -461,7 +666,8 @@ export class LobbyManager extends DurableObject {
       if (targetIdx === -1) targetIdx = safeIdx;
 
       const targetAcc = accounts[targetIdx];
-      const rec = this.turnQuota.accounts[targetAcc.username] || {
+      const targetKey = targetAcc.username || targetAcc.domain || `acc_${targetIdx}`;
+      const rec = this.turnQuota.accounts[targetKey] || {
         label: targetAcc.label || `Conta_${targetIdx + 1}`,
         bytesUsed: 0,
         exhausted: false,
@@ -474,26 +680,41 @@ export class LobbyManager extends DurableObject {
       const limitBytes = limitMb * BYTES_PER_MB;
       if (rec.bytesUsed >= limitBytes) {
         rec.exhausted = true;
-        const nextAvailable = accounts.findIndex((a) => !this.turnQuota.accounts[a.username]?.exhausted && a.username !== targetAcc.username);
+        targetAcc.status = "unavailable";
+        targetAcc.reiniciaEm = targetAcc.reiniciaEm || getNextMonthResetDateStr();
+        listChanged = true;
+
+        const nextAvailable = accounts.findIndex(
+          (a, idx) => idx !== targetIdx && a.status === "active" && !this.turnQuota.accounts[a.username || a.domain || `acc_${idx}`]?.exhausted
+        );
         if (nextAvailable !== -1) {
           this.turnQuota.activeIndex = nextAvailable;
         }
       }
 
-      this.turnQuota.accounts[targetAcc.username] = rec;
+      this.turnQuota.accounts[targetKey] = rec;
+
+      if (listChanged) {
+        await syncPastefyConfig(this.env, configState);
+      }
+
       await this.ctx.storage.put("turnQuota", this.turnQuota);
 
       const usedMb = Number((rec.bytesUsed / BYTES_PER_MB).toFixed(2));
       const remainingMb = Math.max(0, Number((limitMb - usedMb).toFixed(2)));
+      const { daysRemaining } = getCycleKeyAndDaysRemaining(Date.now(), targetAcc.reiniciaEm);
+
       return json({
         ok: true,
         username: targetAcc.username,
         accountLabel: rec.label,
+        status: targetAcc.status,
+        reiniciaEm: targetAcc.reiniciaEm,
         usedMb,
         remainingMb,
         limitMb,
         daysRemaining,
-        exhausted: Boolean(rec.exhausted)
+        exhausted: targetAcc.status === "unavailable" || Boolean(rec.exhausted)
       });
     }
 
@@ -997,38 +1218,12 @@ export default {
       }
       const qs = query.toString();
 
-      const [response, realUsage] = await Promise.all([
-        lobby.fetch(`https://lobby.internal/internal/ice-config${qs ? `?${qs}` : ""}`),
-        fetchRealMeteredUsage(env)
-      ]);
-
-      const rawBody = await response.text();
-      let finalBody = rawBody;
-
-      if (response.ok) {
-        try {
-          const parsed = JSON.parse(rawBody);
-          if (realUsage) {
-            parsed.usedMb = realUsage.usedMb;
-            parsed.remainingMb = realUsage.remainingMb;
-            parsed.limitMb = realUsage.limitMb;
-            parsed.exhausted = realUsage.exhausted;
-          }
-          finalBody = JSON.stringify(parsed);
-          ctx.waitUntil(
-            syncQuotaToPastefy(env, {
-              ...parsed,
-              source: realUsage ? "ice-config-real" : "ice-config"
-            })
-          );
-        } catch (_) {}
-      }
-
+      const response = await lobby.fetch(`https://lobby.internal/internal/ice-config${qs ? `?${qs}` : ""}`);
       const headers = new Headers(response.headers);
       for (const [key, value] of Object.entries(cors)) {
         headers.set(key, value);
       }
-      return new Response(finalBody, { status: response.status, headers });
+      return new Response(response.body, { status: response.status, headers });
     }
 
     if (url.pathname === "/ice-config/report-failure" && request.method === "POST") {
@@ -1039,18 +1234,11 @@ export default {
           body: request.body
         })
       );
-      const rawBody = await response.text();
-      if (response.ok) {
-        try {
-          const parsed = JSON.parse(rawBody);
-          ctx.waitUntil(syncQuotaToPastefy(env, { ...parsed, source: "report-failure" }));
-        } catch (_) {}
-      }
       const headers = new Headers(response.headers);
       for (const [key, value] of Object.entries(cors)) {
         headers.set(key, value);
       }
-      return new Response(rawBody, { status: response.status, headers });
+      return new Response(response.body, { status: response.status, headers });
     }
 
     if (url.pathname === "/ice-config/usage" && request.method === "POST") {
@@ -1061,18 +1249,11 @@ export default {
           body: request.body
         })
       );
-      const rawBody = await response.text();
-      if (response.ok) {
-        try {
-          const parsed = JSON.parse(rawBody);
-          ctx.waitUntil(syncQuotaToPastefy(env, { ...parsed, source: "usage" }));
-        } catch (_) {}
-      }
       const headers = new Headers(response.headers);
       for (const [key, value] of Object.entries(cors)) {
         headers.set(key, value);
       }
-      return new Response(rawBody, { status: response.status, headers });
+      return new Response(response.body, { status: response.status, headers });
     }
 
     if (
