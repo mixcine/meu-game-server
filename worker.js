@@ -2,6 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 
 const MAX_PLAYERS = 5;
 const ROOM_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const DEFAULT_PASTEFY_URL = "https://pastefy.app/9C3c3XpX/raw";
+const DEFAULT_PASTEFY_ID = "9C3c3XpX";
 const WIN_LINES = [
   [0, 1, 2],
   [3, 4, 5],
@@ -82,8 +84,15 @@ function hasCycleResetReached(reiniciaEmStr, referenceDateStr = null) {
   return refStr >= String(reiniciaEmStr).slice(0, 10);
 }
 
-function resolvePastefyTargets(env) {
-  const rawUrl = String(env.PASTEFY_ACCOUNTS_URL || env.METERED_ACCOUNTS_URL || "").trim();
+function isStatusDisabled(rawStatus) {
+  const normalized = String(rawStatus || "").trim().toLowerCase();
+  return normalized === "unavailable" || normalized === "disable" || normalized === "disabled";
+}
+
+function resolvePastefyTargets(env = {}) {
+  const rawUrl = String(
+    env.PASTEFY_ACCOUNTS_URL || env.METERED_ACCOUNTS_URL || DEFAULT_PASTEFY_URL
+  ).trim();
   const pasteId = String(env.PASTEFY_PASTE_ID || "").trim();
   const apiKey = String(env.PASTEFY_API_KEY || "").trim();
 
@@ -93,6 +102,10 @@ function resolvePastefyTargets(env) {
   if (!resolvedId && resolvedUrl) {
     const match = resolvedUrl.match(/pastefy\.app\/([A-Za-z0-9_-]+)/i);
     if (match) resolvedId = match[1];
+  }
+
+  if (!resolvedId) {
+    resolvedId = DEFAULT_PASTEFY_ID;
   }
 
   if (!resolvedUrl && resolvedId) {
@@ -151,7 +164,12 @@ function parsePastefyPayload(rawText) {
       const credential = item?.credential !== undefined && item?.credential !== null
         ? String(item.credential).trim()
         : "";
-      let status = item?.status === "unavailable" ? "unavailable" : "active";
+      const accountEmail = String(item?.account || "").trim();
+      const disabledInPayload = isStatusDisabled(item?.status);
+      let status = disabledInPayload ? "unavailable" : "active";
+      const rawStatusLabel = disabledInPayload
+        ? String(item?.status || "disable").trim().toLowerCase()
+        : "active";
       let reiniciaEm = String(item?.reiniciaEm || item?.reinicia_em || defaultReset).trim();
 
       if (status === "unavailable" && reiniciaEm && hasCycleResetReached(reiniciaEm, todayStr)) {
@@ -168,11 +186,13 @@ function parsePastefyPayload(rawText) {
         secretKey,
         username,
         credential,
+        accountEmail,
         status,
+        rawStatusLabel,
         reiniciaEm
       };
     })
-    .filter((acc) => acc.username && (acc.credential || acc.secretKey || acc.domain));
+    .filter((acc) => acc.username && (acc.credential || acc.secretKey));
 
   if (accounts.length === 0) {
     throw new Error("Nenhuma conta válida encontrada no Pastefy.");
@@ -188,14 +208,24 @@ function parsePastefyPayload(rawText) {
 }
 
 function serializePastefyPayload(configState) {
-  const formattedAccounts = configState.accounts.map((acc) => ({
-    dominio: acc.domain || "",
-    secretKey: acc.secretKey || "",
-    username: acc.username || "",
-    credential: acc.credential || "",
-    status: acc.status === "unavailable" ? "unavailable" : "active",
-    reiniciaEm: acc.reiniciaEm || getNextMonthResetDateStr()
-  }));
+  const formattedAccounts = configState.accounts.map((acc) => {
+    const out = {
+      dominio: acc.domain || "",
+      secretKey: acc.secretKey || "",
+      username: acc.username || "",
+      credential: acc.credential || ""
+    };
+    if (acc.accountEmail) {
+      out.account = acc.accountEmail;
+    }
+    out.status = acc.status === "unavailable"
+      ? (acc.rawStatusLabel === "disable" || acc.rawStatusLabel === "disabled" ? acc.rawStatusLabel : "unavailable")
+      : "active";
+    if (acc.reiniciaEm) {
+      out.reiniciaEm = acc.reiniciaEm;
+    }
+    return out;
+  });
 
   if (configState.isWrappedObject) {
     return JSON.stringify(
@@ -215,7 +245,7 @@ function serializePastefyPayload(configState) {
 async function loadPastefyConfig(env, bypassCache = false) {
   const { url: pastefyUrl } = resolvePastefyTargets(env);
   if (!pastefyUrl) {
-    throw new Error("URL do Pastefy não configurada no ambiente (PASTEFY_ACCOUNTS_URL).");
+    throw new Error("URL do Pastefy não configurada.");
   }
 
   const now = Date.now();
@@ -319,25 +349,13 @@ function buildIceServersForAccount(account) {
   const relayHost = "global.relay.metered.ca";
 
   return [
-    { urls: "stun:stun.relay.metered.ca:80" },
-    { urls: "stun:stun.cloudflare.com:3478" },
     {
-      urls: `turn:${relayHost}:80`,
-      username: turnUser,
-      credential: turnPass
-    },
-    {
-      urls: `turn:${relayHost}:80?transport=tcp`,
-      username: turnUser,
-      credential: turnPass
-    },
-    {
-      urls: `turn:${relayHost}:443`,
-      username: turnUser,
-      credential: turnPass
-    },
-    {
-      urls: `turns:${relayHost}:443?transport=tcp`,
+      urls: [
+        `turn:${relayHost}:80`,
+        `turn:${relayHost}:80?transport=tcp`,
+        `turn:${relayHost}:443`,
+        `turns:${relayHost}:443?transport=tcp`
+      ],
       username: turnUser,
       credential: turnPass
     }
@@ -816,6 +834,7 @@ export class LobbyManager extends DurableObject {
       const acc = accounts[i];
       if (acc.status === "unavailable" && acc.reiniciaEm && hasCycleResetReached(acc.reiniciaEm, todayStr)) {
         acc.status = "active";
+        acc.rawStatusLabel = "active";
         acc.reiniciaEm = getNextMonthResetDateStr(todayStr);
         listChanged = true;
       }
@@ -1018,6 +1037,7 @@ export class LobbyManager extends DurableObject {
           const a = accounts[i];
           const k = a.username || a.domain || `acc_${i}`;
           a.status = "active";
+          a.rawStatusLabel = "active";
           a.reiniciaEm = nextReset;
           if (this.turnQuota.accounts[k]) {
             this.turnQuota.accounts[k].exhausted = false;
