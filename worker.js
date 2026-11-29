@@ -408,6 +408,380 @@ async function fetchRealMeteredUsageForAccount(account, thresholdGb) {
   }
 }
 
+function buildTurnPanelHtml() {
+  return `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>ONY - Painel de Conta TURN</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: radial-gradient(circle at 50% 25%, #111827 0%, #030508 75%);
+      font-family: 'Inter', system-ui, sans-serif;
+      color: #f8fafc;
+    }
+    #turn-panel-btn {
+      position: fixed;
+      left: 14px;
+      bottom: 236px;
+      z-index: 122;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: rgba(12, 16, 26, 0.88);
+      border: 1px solid rgba(56, 189, 248, 0.38);
+      color: #e2e8f0;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+    }
+    #turn-panel-btn .dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.8);
+    }
+    #turn-panel-btn.warn .dot {
+      background: #f59e0b;
+      box-shadow: 0 0 8px rgba(245, 158, 11, 0.8);
+    }
+    #ony-turn-panel {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: 274px;
+      max-width: 420px;
+      z-index: 130;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px;
+      border-radius: 14px;
+      background: rgba(10, 13, 21, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78);
+    }
+    #ony-turn-panel.open { display: flex; }
+    .turn-panel-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .turn-panel-title {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #38bdf8;
+      text-transform: uppercase;
+    }
+    .turn-panel-actions { display: flex; align-items: center; gap: 6px; }
+    .turn-mini-btn {
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f1f5f9;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .turn-mini-btn:active { transform: scale(0.96); }
+    .turn-active-box {
+      padding: 10px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .turn-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .turn-domain {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: #ffffff;
+      word-break: break-all;
+    }
+    .turn-pill {
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      font-weight: 700;
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+    .turn-pill.active {
+      background: rgba(34, 197, 94, 0.16);
+      color: #4ade80;
+      border: 1px solid rgba(34, 197, 94, 0.35);
+    }
+    .turn-pill.unavailable {
+      background: rgba(245, 158, 11, 0.16);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.35);
+    }
+    .turn-meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 10.5px; }
+    .turn-meta-cell {
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: rgba(2, 6, 23, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    .turn-meta-label { color: #94a3b8; font-size: 9px; display: block; margin-bottom: 2px; }
+    .turn-meta-val {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: #f8fafc;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: block;
+    }
+    .turn-progress-wrap { display: flex; flex-direction: column; gap: 4px; }
+    .turn-progress-labels {
+      display: flex;
+      justify-content: space-between;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9.5px;
+      color: #cbd5e1;
+    }
+    .turn-progress-bar {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+    .turn-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #38bdf8, #22c55e);
+      transition: width 0.25s ease;
+    }
+    .turn-progress-fill.warn { background: linear-gradient(90deg, #f59e0b, #ef4444); }
+    .turn-accounts-list { display: flex; flex-direction: column; gap: 5px; max-height: 120px; overflow-y: auto; }
+    .turn-acc-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      font-size: 10px;
+    }
+    .turn-acc-item.is-current {
+      border-color: rgba(56, 189, 248, 0.55);
+      background: rgba(56, 189, 248, 0.08);
+    }
+    .turn-acc-left { display: flex; flex-direction: column; min-width: 0; }
+    .turn-acc-name {
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 600;
+      color: #e2e8f0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .turn-acc-sub { color: #94a3b8; font-size: 9px; }
+    .turn-acc-right { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-align: right; flex-shrink: 0; }
+    .turn-foot { font-size: 9.5px; color: #94a3b8; display: flex; justify-content: space-between; gap: 8px; }
+  </style>
+</head>
+<body>
+  <button id="turn-panel-btn" type="button" aria-label="Abrir painel de conta TURN">
+    <span class="dot"></span>
+    <span id="turn-btn-label">TURN: --</span>
+  </button>
+
+  <div id="ony-turn-panel" role="region" aria-label="Status da Conta TURN">
+    <div class="turn-panel-top">
+      <span class="turn-panel-title">Conta TURN • Worker & Pastefy</span>
+      <div class="turn-panel-actions">
+        <button id="turn-refresh-btn" class="turn-mini-btn" type="button">Atualizar</button>
+        <button id="turn-close-btn" class="turn-mini-btn" type="button">X</button>
+      </div>
+    </div>
+
+    <div class="turn-active-box">
+      <div class="turn-row-head">
+        <span id="tp-domain" class="turn-domain">Carregando...</span>
+        <span id="tp-status-pill" class="turn-pill active">active</span>
+      </div>
+
+      <div class="turn-meta-grid">
+        <div class="turn-meta-cell">
+          <span class="turn-meta-label">Usuário TURN</span>
+          <span id="tp-username" class="turn-meta-val">--</span>
+        </div>
+        <div class="turn-meta-cell">
+          <span class="turn-meta-label">Reinicia em</span>
+          <span id="tp-reset" class="turn-meta-val">--</span>
+        </div>
+        <div class="turn-meta-cell">
+          <span class="turn-meta-label">Contagem p/ reinício</span>
+          <span id="tp-days-left" class="turn-meta-val">--</span>
+        </div>
+        <div class="turn-meta-cell">
+          <span class="turn-meta-label">Fonte das contas</span>
+          <span id="tp-source" class="turn-meta-val">Worker / Pastefy</span>
+        </div>
+      </div>
+
+      <div class="turn-progress-wrap">
+        <div class="turn-progress-labels">
+          <span id="tp-usage-gb">Uso: 0.00 / 0.51 GB</span>
+          <span id="tp-usage-mb">0.0 MB</span>
+        </div>
+        <div class="turn-progress-bar">
+          <div id="tp-progress-fill" class="turn-progress-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="tp-accounts-list" class="turn-accounts-list"></div>
+
+    <div class="turn-foot">
+      <span id="tp-reason">Aguardando leitura...</span>
+      <span id="tp-updated">--:--:--</span>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+      const workerBase = (window.OnyGameState && window.OnyGameState.workerHttpBase) || window.location.origin;
+      const panel = document.getElementById('ony-turn-panel');
+      const toggleBtn = document.getElementById('turn-panel-btn');
+      const btnLabel = document.getElementById('turn-btn-label');
+      const refreshBtn = document.getElementById('turn-refresh-btn');
+      const closeBtn = document.getElementById('turn-close-btn');
+
+      function formatDateBR(isoDate) {
+        if (!isoDate) return '--/--/----';
+        const parts = String(isoDate).slice(0, 10).split('-');
+        if (parts.length !== 3) return String(isoDate);
+        return parts[2] + '/' + parts[1] + '/' + parts[0];
+      }
+
+      function formatDaysRemaining(days) {
+        const n = Number(days);
+        if (!Number.isFinite(n) || n <= 0) return 'Hoje / Reiniciando';
+        return n === 1 ? '1 dia' : n + ' dias';
+      }
+
+      function renderPanel(data) {
+        const limitMb = Number(data.limitMb) || 522;
+        const usedMb = Number(data.usedMb) || 0;
+        const usedGb = usedMb / 1024;
+        const limitGb = limitMb / 1024;
+        const pct = Math.min(100, Math.max(0, (usedMb / limitMb) * 100));
+        const isWarn = Boolean(data.exhausted) || data.status === 'unavailable' || pct >= 85;
+        const domain = data.domain || data.accountLabel || 'TURN';
+        const shortHost = domain.split('.')[0] || 'TURN';
+
+        toggleBtn.classList.toggle('warn', isWarn);
+        btnLabel.textContent = 'TURN: ' + shortHost + ' (' + usedGb.toFixed(2) + '/' + limitGb.toFixed(2) + 'G)';
+
+        document.getElementById('tp-domain').textContent = domain;
+        const pill = document.getElementById('tp-status-pill');
+        pill.textContent = data.status || (data.exhausted ? 'unavailable' : 'active');
+        pill.className = 'turn-pill ' + (data.status === 'unavailable' || data.exhausted ? 'unavailable' : 'active');
+
+        document.getElementById('tp-username').textContent = data.username || '--';
+        document.getElementById('tp-reset').textContent = formatDateBR(data.reiniciaEm);
+        document.getElementById('tp-days-left').textContent = formatDaysRemaining(data.daysRemaining);
+        document.getElementById('tp-source').textContent = data.pastefyUrl ? 'Pastefy via Worker' : 'Worker';
+
+        document.getElementById('tp-usage-gb').textContent = 'Uso: ' + usedGb.toFixed(2) + ' / ' + limitGb.toFixed(2) + ' GB';
+        document.getElementById('tp-usage-mb').textContent = usedMb.toFixed(1) + ' MB';
+
+        const fill = document.getElementById('tp-progress-fill');
+        fill.style.width = pct.toFixed(1) + '%';
+        fill.className = 'turn-progress-fill' + (isWarn ? ' warn' : '');
+
+        const accounts = Array.isArray(data.accounts) ? data.accounts : [];
+        const listEl = document.getElementById('tp-accounts-list');
+        listEl.innerHTML = accounts.map((acc) => {
+          const isCurrent = acc.username && acc.username === data.username;
+          const accMb = Number(acc.usedMb) || 0;
+          const accLim = Number(acc.limitMb) || limitMb;
+          return '<div class="turn-acc-item' + (isCurrent ? ' is-current' : '') + '">' +
+            '<div class="turn-acc-left">' +
+              '<span class="turn-acc-name">' + (isCurrent ? '▶ ' : '') + (acc.domain || acc.label) + '</span>' +
+              '<span class="turn-acc-sub">Reinicia: ' + formatDateBR(acc.reiniciaEm) + ' • ' + (acc.status || 'active') + '</span>' +
+            '</div>' +
+            '<div class="turn-acc-right">' +
+              '<div>' + accMb.toFixed(1) + '/' + accLim + ' MB</div>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+
+        document.getElementById('tp-reason').textContent = data.exhausted ? 'Limite atingido; failover ativo.' : 'Conta ativa pronta para voz.';
+        document.getElementById('tp-updated').textContent = new Date().toLocaleTimeString('pt-BR');
+        window.OnyTurnInfo = data;
+      }
+
+      async function refreshTurnPanel(force = false) {
+        try {
+          const qs = force ? '?force=1' : '';
+          const resp = await fetch(workerBase + '/ice-config' + qs, { cache: 'no-store' });
+          if (!resp.ok) throw new Error('HTTP ' + resp.status);
+          const data = await resp.json();
+          renderPanel(data);
+        } catch (err) {
+          document.getElementById('tp-reason').textContent = 'Erro: ' + (err.message || err);
+          document.getElementById('tp-updated').textContent = new Date().toLocaleTimeString('pt-BR');
+        }
+      }
+
+      toggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        panel.classList.toggle('open');
+        if (panel.classList.contains('open')) refreshTurnPanel(false);
+      });
+
+      closeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        panel.classList.remove('open');
+      });
+
+      refreshBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        refreshTurnPanel(true);
+      });
+
+      panel.classList.add('open');
+      refreshTurnPanel(false);
+      setInterval(() => refreshTurnPanel(false), 60000);
+    })();
+  </script>
+</body>
+</html>`;
+}
+
 export class LobbyManager extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -486,12 +860,41 @@ export class LobbyManager extends DurableObject {
     return { safeIdx, limitMb, daysRemaining, listChanged };
   }
 
+  buildAccountsSummary(accounts, limitMb, overrideMap = {}) {
+    return accounts.map((acc, idx) => {
+      const key = acc.username || acc.domain || `acc_${idx}`;
+      const rec = this.turnQuota.accounts[key] || { bytesUsed: 0, exhausted: false };
+      const overrideMb = overrideMap[key];
+      const usedMb = typeof overrideMb === "number"
+        ? overrideMb
+        : Number(((rec.bytesUsed || 0) / BYTES_PER_MB).toFixed(2));
+      const remainingMb = Math.max(0, Number((limitMb - usedMb).toFixed(2)));
+      const { daysRemaining } = getCycleKeyAndDaysRemaining(Date.now(), acc.reiniciaEm);
+      const exhausted = acc.status === "unavailable" || Boolean(rec.exhausted) || usedMb >= limitMb;
+
+      return {
+        index: idx,
+        label: acc.label || `Conta_${idx + 1}`,
+        domain: acc.domain || "",
+        username: acc.username,
+        status: exhausted ? "unavailable" : acc.status,
+        reiniciaEm: acc.reiniciaEm,
+        usedMb,
+        remainingMb,
+        limitMb,
+        daysRemaining,
+        exhausted
+      };
+    });
+  }
+
   async fetch(request) {
     await this.ready;
     const url = new URL(request.url);
 
     if (url.pathname === "/internal/ice-config" && request.method === "GET") {
       const forceRefresh = url.searchParams.get("force") === "1";
+      const { url: pastefyUrl } = resolvePastefyTargets(this.env);
       const configState = await loadPastefyConfig(this.env, forceRefresh);
       const accounts = configState.accounts;
       let { safeIdx, limitMb, listChanged } = this.ensureTurnCycle(configState);
@@ -507,19 +910,23 @@ export class LobbyManager extends DurableObject {
       const rec = this.turnQuota.accounts[key] || { bytesUsed: 0, exhausted: false };
 
       const realUsage = await fetchRealMeteredUsageForAccount(selected, configState.thresholdGb);
-      if (realUsage && realUsage.exhausted && selected.status !== "unavailable") {
-        selected.status = "unavailable";
-        selected.reiniciaEm = selected.reiniciaEm || getNextMonthResetDateStr();
-        rec.exhausted = true;
-        this.turnQuota.accounts[key] = rec;
-        listChanged = true;
+      const overrideMb = {};
+      if (realUsage) {
+        overrideMb[key] = realUsage.usedMb;
+        if (realUsage.exhausted && selected.status !== "unavailable") {
+          selected.status = "unavailable";
+          selected.reiniciaEm = selected.reiniciaEm || getNextMonthResetDateStr();
+          rec.exhausted = true;
+          this.turnQuota.accounts[key] = rec;
+          listChanged = true;
 
-        const nextIdx = accounts.findIndex(
-          (a, idx) => idx !== chosenIdx && a.status === "active" && !this.turnQuota.accounts[a.username || a.domain || `acc_${idx}`]?.exhausted
-        );
-        if (nextIdx !== -1) {
-          chosenIdx = nextIdx;
-          this.turnQuota.activeIndex = nextIdx;
+          const nextIdx = accounts.findIndex(
+            (a, idx) => idx !== chosenIdx && a.status === "active" && !this.turnQuota.accounts[a.username || a.domain || `acc_${idx}`]?.exhausted
+          );
+          if (nextIdx !== -1) {
+            chosenIdx = nextIdx;
+            this.turnQuota.activeIndex = nextIdx;
+          }
         }
       }
 
@@ -532,14 +939,15 @@ export class LobbyManager extends DurableObject {
       const finalAcc = accounts[chosenIdx];
       const finalKey = finalAcc.username || finalAcc.domain || `acc_${chosenIdx}`;
       const finalRec = this.turnQuota.accounts[finalKey] || { bytesUsed: 0, exhausted: false };
-      const usedMb = realUsage && finalAcc === selected
-        ? realUsage.usedMb
+      const usedMb = overrideMb[finalKey] !== undefined
+        ? overrideMb[finalKey]
         : Number(((finalRec.bytesUsed || 0) / BYTES_PER_MB).toFixed(2));
       const remainingMb = Math.max(0, Number((limitMb - usedMb).toFixed(2)));
       const { daysRemaining } = getCycleKeyAndDaysRemaining(Date.now(), finalAcc.reiniciaEm);
 
       return json({
         ok: true,
+        pastefyUrl,
         accountIndex: chosenIdx,
         totalAccounts: accounts.length,
         accountLabel: finalAcc.label || `Conta_${chosenIdx + 1}`,
@@ -552,12 +960,14 @@ export class LobbyManager extends DurableObject {
         limitMb,
         daysRemaining,
         exhausted: finalAcc.status === "unavailable" || Boolean(finalRec.exhausted),
+        accounts: this.buildAccountsSummary(accounts, limitMb, overrideMb),
         iceServers: buildIceServersForAccount(finalAcc)
       });
     }
 
     if (url.pathname === "/internal/ice-config/report-failure" && request.method === "POST") {
       const body = await readJson(request);
+      const { url: pastefyUrl } = resolvePastefyTargets(this.env);
       const configState = await loadPastefyConfig(this.env, true);
       const accounts = configState.accounts;
       let { safeIdx, limitMb, listChanged } = this.ensureTurnCycle(configState);
@@ -635,6 +1045,7 @@ export class LobbyManager extends DurableObject {
 
       return json({
         ok: true,
+        pastefyUrl,
         markedExhausted: shouldMarkUnavailable,
         accountIndex: nextIdx,
         totalAccounts: accounts.length,
@@ -649,12 +1060,14 @@ export class LobbyManager extends DurableObject {
         limitMb,
         daysRemaining,
         exhausted: nextAcc.status === "unavailable" || Boolean(nextRec.exhausted),
+        accounts: this.buildAccountsSummary(accounts, limitMb),
         iceServers: buildIceServersForAccount(nextAcc)
       });
     }
 
     if (url.pathname === "/internal/ice-config/usage" && request.method === "POST") {
       const body = await readJson(request);
+      const { url: pastefyUrl } = resolvePastefyTargets(this.env);
       const configState = await loadPastefyConfig(this.env, false);
       const accounts = configState.accounts;
       let { safeIdx, limitMb, listChanged } = this.ensureTurnCycle(configState);
@@ -706,6 +1119,7 @@ export class LobbyManager extends DurableObject {
 
       return json({
         ok: true,
+        pastefyUrl,
         username: targetAcc.username,
         accountLabel: rec.label,
         status: targetAcc.status,
@@ -714,7 +1128,8 @@ export class LobbyManager extends DurableObject {
         remainingMb,
         limitMb,
         daysRemaining,
-        exhausted: targetAcc.status === "unavailable" || Boolean(rec.exhausted)
+        exhausted: targetAcc.status === "unavailable" || Boolean(rec.exhausted),
+        accounts: this.buildAccountsSummary(accounts, limitMb)
       });
     }
 
@@ -1205,6 +1620,17 @@ export default {
       return new Response(null, { status: 204, headers: cors });
     }
 
+    if ((url.pathname === "/turn-panel" || url.pathname === "/turn-panel.html") && request.method === "GET") {
+      return new Response(buildTurnPanelHtml(), {
+        status: 200,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          ...cors
+        }
+      });
+    }
+
     const lobbyId = env.LOBBY_MANAGER.idFromName("global-lobby");
     const lobby = env.LOBBY_MANAGER.get(lobbyId);
 
@@ -1322,6 +1748,7 @@ export default {
         "GET /ice-config",
         "POST /ice-config/report-failure",
         "POST /ice-config/usage",
+        "GET /turn-panel",
         "GET /health"
       ]
     }, 200, cors);
