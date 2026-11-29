@@ -131,10 +131,10 @@ function parsePastefyPayload(rawText) {
   const rawList = Array.isArray(data)
     ? data
     : Array.isArray(data?.contas)
-      ? data.contas
-      : Array.isArray(data?.accounts)
-        ? data.accounts
-        : [];
+    ? data.contas
+    : Array.isArray(data?.accounts)
+    ? data.accounts
+    : [];
 
   if (!Array.isArray(rawList) || rawList.length === 0) {
     throw new Error("Lista de contas no Pastefy inválida ou vazia.");
@@ -178,7 +178,6 @@ function parsePastefyPayload(rawText) {
       }
 
       const prefix = domain ? domain.split(".")[0] : `Conta_${idx + 1}`;
-
       return {
         id: idx + 1,
         label: String(item?.label || item?.nome || prefix),
@@ -350,6 +349,9 @@ function buildIceServersForAccount(account) {
 
   return [
     {
+      urls: "stun:stun.relay.metered.ca:80"
+    },
+    {
       urls: [
         `turn:${relayHost}:80`,
         `turn:${relayHost}:80?transport=tcp`,
@@ -399,7 +401,6 @@ async function fetchRealMeteredUsageForAccount(account, thresholdGb) {
     const days = Array.isArray(payload?.data) ? payload.data : [];
     let maxSingleGb = 0;
     let totalGb = 0;
-
     for (const day of days) {
       for (const u of day?.usage || []) {
         const gb = Number(u?.usageInGB) || 0;
@@ -407,12 +408,10 @@ async function fetchRealMeteredUsageForAccount(account, thresholdGb) {
         totalGb += gb;
       }
     }
-
     const limitMb = Math.round(thresholdGb * 1024);
     const usedGb = Math.max(maxSingleGb, totalGb);
     const usedMb = Number((usedGb * 1024).toFixed(2));
     const remainingMb = Math.max(0, Number((limitMb - usedMb).toFixed(2)));
-
     return {
       usedGb,
       usedMb,
@@ -431,224 +430,64 @@ function buildTurnPanelHtml() {
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ONY - Painel de Conta TURN</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-    html, body {
-      width: 100%; height: 100%; overflow: hidden;
-      background: radial-gradient(circle at 50% 25%, #111827 0%, #030508 75%);
-      font-family: 'Inter', system-ui, sans-serif;
-      color: #f8fafc;
-    }
-    #turn-panel-btn {
-      position: fixed;
-      left: 14px;
-      bottom: 236px;
-      z-index: 122;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 10px;
-      border-radius: 8px;
-      background: rgba(12, 16, 26, 0.88);
-      border: 1px solid rgba(56, 189, 248, 0.38);
-      color: #e2e8f0;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 10px;
-      font-weight: 600;
-      cursor: pointer;
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
-    }
-    #turn-panel-btn .dot {
-      width: 7px; height: 7px; border-radius: 50%;
-      background: #22c55e;
-      box-shadow: 0 0 8px rgba(34, 197, 94, 0.8);
-    }
-    #turn-panel-btn.warn .dot {
-      background: #f59e0b;
-      box-shadow: 0 0 8px rgba(245, 158, 11, 0.8);
-    }
-    #ony-turn-panel {
-      position: fixed;
-      left: 12px;
-      right: 12px;
-      bottom: 274px;
-      max-width: 420px;
-      z-index: 130;
-      display: none;
-      flex-direction: column;
-      gap: 10px;
-      padding: 12px;
-      border-radius: 14px;
-      background: rgba(10, 13, 21, 0.92);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78);
-    }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: radial-gradient(circle at 50% 25%, #111827 0%, #030508 75%); font-family: 'Inter', system-ui, sans-serif; color: #f8fafc; }
+    #turn-panel-btn { position: fixed; left: 14px; bottom: 236px; z-index: 122; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; background: rgba(12, 16, 26, 0.88); border: 1px solid rgba(56, 189, 248, 0.38); color: #e2e8f0; font-family: 'JetBrains Mono', monospace; font-size: 10px; font-weight: 600; cursor: pointer; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55); }
+    #turn-panel-btn .dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 8px rgba(34, 197, 94, 0.8); }
+    #turn-panel-btn.warn .dot { background: #f59e0b; box-shadow: 0 0 8px rgba(245, 158, 11, 0.8); }
+    #ony-turn-panel { position: fixed; left: 12px; right: 12px; bottom: 274px; max-width: 420px; z-index: 130; display: none; flex-direction: column; gap: 10px; padding: 12px; border-radius: 14px; background: rgba(10, 13, 21, 0.92); border: 1px solid rgba(255, 255, 255, 0.14); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.78); }
     #ony-turn-panel.open { display: flex; }
-    .turn-panel-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    }
-    .turn-panel-title {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 10.5px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      color: #38bdf8;
-      text-transform: uppercase;
-    }
+    .turn-panel-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+    .turn-panel-title { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; color: #38bdf8; text-transform: uppercase; }
     .turn-panel-actions { display: flex; align-items: center; gap: 6px; }
-    .turn-mini-btn {
-      padding: 4px 8px;
-      border-radius: 6px;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      background: rgba(255, 255, 255, 0.06);
-      color: #f1f5f9;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 9.5px;
-      font-weight: 600;
-      cursor: pointer;
-    }
+    .turn-mini-btn { padding: 4px 8px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.14); background: rgba(255, 255, 255, 0.06); color: #f1f5f9; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; font-weight: 600; cursor: pointer; }
     .turn-mini-btn:active { transform: scale(0.96); }
-    .turn-active-box {
-      padding: 10px;
-      border-radius: 10px;
-      background: rgba(15, 23, 42, 0.85);
-      border: 1px solid rgba(56, 189, 248, 0.25);
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
+    .turn-active-box { padding: 10px; border-radius: 10px; background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(56, 189, 248, 0.25); display: flex; flex-direction: column; gap: 6px; }
     .turn-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .turn-domain {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 12px;
-      font-weight: 700;
-      color: #ffffff;
-      word-break: break-all;
-    }
-    .turn-pill {
-      padding: 2px 7px;
-      border-radius: 999px;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 9px;
-      font-weight: 700;
-      text-transform: uppercase;
-      flex-shrink: 0;
-    }
-    .turn-pill.active {
-      background: rgba(34, 197, 94, 0.16);
-      color: #4ade80;
-      border: 1px solid rgba(34, 197, 94, 0.35);
-    }
-    .turn-pill.unavailable {
-      background: rgba(245, 158, 11, 0.16);
-      color: #fbbf24;
-      border: 1px solid rgba(245, 158, 11, 0.35);
-    }
+    .turn-domain { font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 700; color: #ffffff; word-break: break-all; }
+    .turn-pill { padding: 2px 7px; border-radius: 999px; font-family: 'JetBrains Mono', monospace; font-size: 9px; font-weight: 700; text-transform: uppercase; flex-shrink: 0; }
+    .turn-pill.active { background: rgba(34, 197, 94, 0.16); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.35); }
+    .turn-pill.unavailable { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
     .turn-meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 10.5px; }
-    .turn-meta-cell {
-      padding: 6px 8px;
-      border-radius: 8px;
-      background: rgba(2, 6, 23, 0.65);
-      border: 1px solid rgba(255, 255, 255, 0.06);
-    }
+    .turn-meta-cell { padding: 6px 8px; border-radius: 8px; background: rgba(2, 6, 23, 0.65); border: 1px solid rgba(255, 255, 255, 0.06); }
     .turn-meta-label { color: #94a3b8; font-size: 9px; display: block; margin-bottom: 2px; }
-    .turn-meta-val {
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 10.5px;
-      font-weight: 600;
-      color: #f8fafc;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      display: block;
-    }
+    .turn-meta-val { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 600; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
     .turn-progress-wrap { display: flex; flex-direction: column; gap: 4px; }
-    .turn-progress-labels {
-      display: flex;
-      justify-content: space-between;
-      font-family: 'JetBrains Mono', monospace;
-      font-size: 9.5px;
-      color: #cbd5e1;
-    }
-    .turn-progress-bar {
-      width: 100%;
-      height: 6px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.08);
-      overflow: hidden;
-    }
-    .turn-progress-fill {
-      height: 100%;
-      width: 0%;
-      background: linear-gradient(90deg, #38bdf8, #22c55e);
-      transition: width 0.25s ease;
-    }
+    .turn-progress-labels { display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; color: #cbd5e1; }
+    .turn-progress-bar { width: 100%; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+    .turn-progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #22c55e); transition: width 0.25s ease; }
     .turn-progress-fill.warn { background: linear-gradient(90deg, #f59e0b, #ef4444); }
     .turn-accounts-list { display: flex; flex-direction: column; gap: 5px; max-height: 120px; overflow-y: auto; }
-    .turn-acc-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 6px 8px;
-      border-radius: 8px;
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid rgba(255, 255, 255, 0.07);
-      font-size: 10px;
-    }
-    .turn-acc-item.is-current {
-      border-color: rgba(56, 189, 248, 0.55);
-      background: rgba(56, 189, 248, 0.08);
-    }
+    .turn-acc-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.07); font-size: 10px; }
+    .turn-acc-item.is-current { border-color: rgba(56, 189, 248, 0.55); background: rgba(56, 189, 248, 0.08); }
     .turn-acc-left { display: flex; flex-direction: column; min-width: 0; }
-    .turn-acc-name {
-      font-family: 'JetBrains Mono', monospace;
-      font-weight: 600;
-      color: #e2e8f0;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
+    .turn-acc-name { font-family: 'JetBrains Mono', monospace; font-weight: 600; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .turn-acc-sub { color: #94a3b8; font-size: 9px; }
     .turn-acc-right { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; text-align: right; flex-shrink: 0; }
     .turn-foot { font-size: 9.5px; color: #94a3b8; display: flex; justify-content: space-between; gap: 8px; }
   </style>
 </head>
 <body>
-  <button id="turn-panel-btn" type="button" aria-label="Abrir painel de conta TURN">
+  <button id="turn-panel-btn" type="button">
     <span class="dot"></span>
     <span id="turn-btn-label">TURN: --</span>
   </button>
-
-  <div id="ony-turn-panel" role="region" aria-label="Status da Conta TURN">
+  <div id="ony-turn-panel">
     <div class="turn-panel-top">
-      <span class="turn-panel-title">Conta TURN • Worker & Pastefy</span>
+      <span class="turn-panel-title">Conta TURN • Worker &amp; Pastefy</span>
       <div class="turn-panel-actions">
         <button id="turn-refresh-btn" class="turn-mini-btn" type="button">Atualizar</button>
         <button id="turn-close-btn" class="turn-mini-btn" type="button">X</button>
       </div>
     </div>
-
     <div class="turn-active-box">
       <div class="turn-row-head">
         <span id="tp-domain" class="turn-domain">Carregando...</span>
         <span id="tp-status-pill" class="turn-pill active">active</span>
       </div>
-
       <div class="turn-meta-grid">
         <div class="turn-meta-cell">
           <span class="turn-meta-label">Usuário TURN</span>
@@ -667,7 +506,6 @@ function buildTurnPanelHtml() {
           <span id="tp-source" class="turn-meta-val">Worker / Pastefy</span>
         </div>
       </div>
-
       <div class="turn-progress-wrap">
         <div class="turn-progress-labels">
           <span id="tp-usage-gb">Uso: 0.00 / 0.51 GB</span>
@@ -678,15 +516,12 @@ function buildTurnPanelHtml() {
         </div>
       </div>
     </div>
-
     <div id="tp-accounts-list" class="turn-accounts-list"></div>
-
     <div class="turn-foot">
       <span id="tp-reason">Aguardando leitura...</span>
       <span id="tp-updated">--:--:--</span>
     </div>
   </div>
-
   <script>
     (() => {
       'use strict';
@@ -722,8 +557,8 @@ function buildTurnPanelHtml() {
 
         toggleBtn.classList.toggle('warn', isWarn);
         btnLabel.textContent = 'TURN: ' + shortHost + ' (' + usedGb.toFixed(2) + '/' + limitGb.toFixed(2) + 'G)';
-
         document.getElementById('tp-domain').textContent = domain;
+
         const pill = document.getElementById('tp-status-pill');
         pill.textContent = data.status || (data.exhausted ? 'unavailable' : 'active');
         pill.className = 'turn-pill ' + (data.status === 'unavailable' || data.exhausted ? 'unavailable' : 'active');
@@ -732,7 +567,6 @@ function buildTurnPanelHtml() {
         document.getElementById('tp-reset').textContent = formatDateBR(data.reiniciaEm);
         document.getElementById('tp-days-left').textContent = formatDaysRemaining(data.daysRemaining);
         document.getElementById('tp-source').textContent = data.pastefyUrl ? 'Pastefy via Worker' : 'Worker';
-
         document.getElementById('tp-usage-gb').textContent = 'Uso: ' + usedGb.toFixed(2) + ' / ' + limitGb.toFixed(2) + ' GB';
         document.getElementById('tp-usage-mb').textContent = usedMb.toFixed(1) + ' MB';
 
@@ -748,13 +582,13 @@ function buildTurnPanelHtml() {
           const accLim = Number(acc.limitMb) || limitMb;
           return '<div class="turn-acc-item' + (isCurrent ? ' is-current' : '') + '">' +
             '<div class="turn-acc-left">' +
-              '<span class="turn-acc-name">' + (isCurrent ? '▶ ' : '') + (acc.domain || acc.label) + '</span>' +
-              '<span class="turn-acc-sub">Reinicia: ' + formatDateBR(acc.reiniciaEm) + ' • ' + (acc.status || 'active') + '</span>' +
+            '<span class="turn-acc-name">' + (isCurrent ? '▶ ' : '') + (acc.domain || acc.label) + '</span>' +
+            '<span class="turn-acc-sub">Reinicia: ' + formatDateBR(acc.reiniciaEm) + ' • ' + (acc.status || 'active') + '</span>' +
             '</div>' +
             '<div class="turn-acc-right">' +
-              '<div>' + accMb.toFixed(1) + '/' + accLim + ' MB</div>' +
+            '<div>' + accMb.toFixed(1) + '/' + accLim + ' MB</div>' +
             '</div>' +
-          '</div>';
+            '</div>';
         }).join('');
 
         document.getElementById('tp-reason').textContent = data.exhausted ? 'Limite atingido; failover ativo.' : 'Conta ativa pronta para voz.';
@@ -780,12 +614,10 @@ function buildTurnPanelHtml() {
         panel.classList.toggle('open');
         if (panel.classList.contains('open')) refreshTurnPanel(false);
       });
-
       closeBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         panel.classList.remove('open');
       });
-
       refreshBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         refreshTurnPanel(true);
@@ -823,11 +655,7 @@ export class LobbyManager extends DurableObject {
     let listChanged = false;
 
     if (this.turnQuota.cycleKey !== cycleKey) {
-      this.turnQuota = {
-        cycleKey,
-        activeIndex: 0,
-        accounts: {}
-      };
+      this.turnQuota = { cycleKey, activeIndex: 0, accounts: {} };
     }
 
     for (let i = 0; i < accounts.length; i++) {
@@ -875,7 +703,6 @@ export class LobbyManager extends DurableObject {
 
     const activeAccount = accounts[safeIdx];
     const { daysRemaining } = getCycleKeyAndDaysRemaining(Date.now(), activeAccount?.reiniciaEm);
-
     return { safeIdx, limitMb, daysRemaining, listChanged };
   }
 
@@ -918,7 +745,6 @@ export class LobbyManager extends DurableObject {
       const accounts = configState.accounts;
       let { safeIdx, limitMb, listChanged } = this.ensureTurnCycle(configState);
       const rawIdx = url.searchParams.get("account");
-
       let chosenIdx = safeIdx;
       if (rawIdx !== null && rawIdx !== "") {
         chosenIdx = Math.max(0, Number(rawIdx) || 0) % accounts.length;
@@ -927,9 +753,9 @@ export class LobbyManager extends DurableObject {
       const selected = accounts[chosenIdx];
       const key = selected.username || selected.domain || `acc_${chosenIdx}`;
       const rec = this.turnQuota.accounts[key] || { bytesUsed: 0, exhausted: false };
-
       const realUsage = await fetchRealMeteredUsageForAccount(selected, configState.thresholdGb);
       const overrideMb = {};
+
       if (realUsage) {
         overrideMb[key] = realUsage.usedMb;
         if (realUsage.exhausted && selected.status !== "unavailable") {
@@ -938,7 +764,6 @@ export class LobbyManager extends DurableObject {
           rec.exhausted = true;
           this.turnQuota.accounts[key] = rec;
           listChanged = true;
-
           const nextIdx = accounts.findIndex(
             (a, idx) => idx !== chosenIdx && a.status === "active" && !this.turnQuota.accounts[a.username || a.domain || `acc_${idx}`]?.exhausted
           );
@@ -952,15 +777,12 @@ export class LobbyManager extends DurableObject {
       if (listChanged) {
         await syncPastefyConfig(this.env, configState);
       }
-
       await this.ctx.storage.put("turnQuota", this.turnQuota);
 
       const finalAcc = accounts[chosenIdx];
       const finalKey = finalAcc.username || finalAcc.domain || `acc_${chosenIdx}`;
       const finalRec = this.turnQuota.accounts[finalKey] || { bytesUsed: 0, exhausted: false };
-      const usedMb = overrideMb[finalKey] !== undefined
-        ? overrideMb[finalKey]
-        : Number(((finalRec.bytesUsed || 0) / BYTES_PER_MB).toFixed(2));
+      const usedMb = overrideMb[finalKey] !== undefined ? overrideMb[finalKey] : Number(((finalRec.bytesUsed || 0) / BYTES_PER_MB).toFixed(2));
       const remainingMb = Math.max(0, Number((limitMb - usedMb).toFixed(2)));
       const { daysRemaining } = getCycleKeyAndDaysRemaining(Date.now(), finalAcc.reiniciaEm);
 
@@ -990,14 +812,12 @@ export class LobbyManager extends DurableObject {
       const configState = await loadPastefyConfig(this.env, true);
       const accounts = configState.accounts;
       let { safeIdx, limitMb, listChanged } = this.ensureTurnCycle(configState);
-
       const reportedUser = String(body?.username || accounts[safeIdx].username || "").trim();
       const reason = String(body?.reason || "ice_failed").slice(0, 80);
       const force = Boolean(body?.force);
 
       let failedIdx = accounts.findIndex((a) => a.username === reportedUser);
       if (failedIdx === -1) failedIdx = safeIdx;
-
       const failedAcc = accounts[failedIdx];
       const failedKey = failedAcc.username || failedAcc.domain || `acc_${failedIdx}`;
       const failedRec = this.turnQuota.accounts[failedKey] || {
@@ -1006,7 +826,6 @@ export class LobbyManager extends DurableObject {
         exhausted: false,
         failures: 0
       };
-
       failedRec.failures = (Number(failedRec.failures) || 0) + 1;
       failedRec.lastReason = reason;
       failedRec.updatedAt = Date.now();
@@ -1049,11 +868,9 @@ export class LobbyManager extends DurableObject {
       }
 
       this.turnQuota.activeIndex = nextIdx;
-
       if (listChanged) {
         await syncPastefyConfig(this.env, configState);
       }
-
       await this.ctx.storage.put("turnQuota", this.turnQuota);
 
       const nextAcc = accounts[nextIdx];
@@ -1091,13 +908,11 @@ export class LobbyManager extends DurableObject {
       const configState = await loadPastefyConfig(this.env, false);
       const accounts = configState.accounts;
       let { safeIdx, limitMb, listChanged } = this.ensureTurnCycle(configState);
-
       const targetUser = String(body?.username || accounts[safeIdx].username || "").trim();
       const deltaBytes = Math.max(0, Number(body?.bytes) || 0);
 
       let targetIdx = accounts.findIndex((a) => a.username === targetUser);
       if (targetIdx === -1) targetIdx = safeIdx;
-
       const targetAcc = accounts[targetIdx];
       const targetKey = targetAcc.username || targetAcc.domain || `acc_${targetIdx}`;
       const rec = this.turnQuota.accounts[targetKey] || {
@@ -1106,7 +921,6 @@ export class LobbyManager extends DurableObject {
         exhausted: false,
         failures: 0
       };
-
       rec.bytesUsed = (Number(rec.bytesUsed) || 0) + deltaBytes;
       rec.updatedAt = Date.now();
 
@@ -1116,7 +930,6 @@ export class LobbyManager extends DurableObject {
         targetAcc.status = "unavailable";
         targetAcc.reiniciaEm = targetAcc.reiniciaEm || getNextMonthResetDateStr();
         listChanged = true;
-
         const nextAvailable = accounts.findIndex(
           (a, idx) => idx !== targetIdx && a.status === "active" && !this.turnQuota.accounts[a.username || a.domain || `acc_${idx}`]?.exhausted
         );
@@ -1126,11 +939,9 @@ export class LobbyManager extends DurableObject {
       }
 
       this.turnQuota.accounts[targetKey] = rec;
-
       if (listChanged) {
         await syncPastefyConfig(this.env, configState);
       }
-
       await this.ctx.storage.put("turnQuota", this.turnQuota);
 
       const usedMb = Number((rec.bytesUsed / BYTES_PER_MB).toFixed(2));
@@ -1156,9 +967,7 @@ export class LobbyManager extends DurableObject {
     if (url.pathname === "/internal/room" && request.method === "GET") {
       const code = safeRoomName(url.searchParams.get("code")).toUpperCase();
       const room = this.rooms[code];
-      return room
-        ? json({ ok: true, room })
-        : json({ ok: false, error: "Sala não encontrada." }, 404);
+      return room ? json({ ok: true, room }) : json({ ok: false, error: "Sala não encontrada." }, 404);
     }
 
     if (url.pathname === "/internal/update" && request.method === "POST") {
@@ -1172,18 +981,14 @@ export class LobbyManager extends DurableObject {
         return json({ error: "Sala não encontrada." }, 404);
       }
       const players = Number(body.players);
-      room.players = Number.isFinite(players)
-        ? Math.max(0, Math.min(MAX_PLAYERS, Math.floor(players)))
-        : room.players;
+      room.players = Number.isFinite(players) ? Math.max(0, Math.min(MAX_PLAYERS, Math.floor(players))) : room.players;
       room.updatedAt = Date.now();
-
       if (room.players === 0) {
         delete this.rooms[code];
       } else {
         room.status = room.players >= MAX_PLAYERS ? "full" : "waiting";
         this.rooms[code] = room;
       }
-
       await this.ctx.storage.put("rooms", this.rooms);
       return json({ ok: true });
     }
@@ -1193,12 +998,7 @@ export class LobbyManager extends DurableObject {
       const region = normalizeRegion(body?.region);
       const name = safeRoomName(body?.name) || "Partida ONY";
       const code = await this.createRoom({ region, name });
-      return json({
-        ok: true,
-        code,
-        room: this.rooms[code],
-        maxPlayers: MAX_PLAYERS
-      }, 201);
+      return json({ ok: true, code, room: this.rooms[code], maxPlayers: MAX_PLAYERS }, 201);
     }
 
     if (url.pathname === "/rooms/list" && request.method === "GET") {
@@ -1220,14 +1020,7 @@ export class LobbyManager extends DurableObject {
       if (room.players >= MAX_PLAYERS) {
         return json({ ok: false, error: "Esta sala está cheia." }, 409);
       }
-      return json({
-        ok: true,
-        code,
-        region: room.region,
-        roomName: room.name,
-        players: room.players,
-        maxPlayers: MAX_PLAYERS
-      });
+      return json({ ok: true, code, region: room.region, roomName: room.name, players: room.players, maxPlayers: MAX_PLAYERS });
     }
 
     if (url.pathname === "/matchmaking/find" && request.method === "POST") {
@@ -1236,27 +1029,11 @@ export class LobbyManager extends DurableObject {
       const available = Object.values(this.rooms)
         .filter((room) => room.region === region && room.players < MAX_PLAYERS)
         .sort((a, b) => a.players - b.players || b.updatedAt - a.updatedAt)[0];
-
       if (available) {
-        return json({
-          ok: true,
-          code: available.code,
-          region: available.region,
-          players: available.players,
-          maxPlayers: MAX_PLAYERS,
-          created: false
-        });
+        return json({ ok: true, code: available.code, region: available.region, players: available.players, maxPlayers: MAX_PLAYERS, created: false });
       }
-
       const code = await this.createRoom({ region, name: "Partida rápida" });
-      return json({
-        ok: true,
-        code,
-        region,
-        players: 0,
-        maxPlayers: MAX_PLAYERS,
-        created: true
-      }, 201);
+      return json({ ok: true, code, region, players: 0, maxPlayers: MAX_PLAYERS, created: true }, 201);
     }
 
     return json({ error: "Rota do LobbyManager não encontrada." }, 404);
@@ -1278,7 +1055,6 @@ export class LobbyManager extends DurableObject {
       createdAt: Date.now(),
       updatedAt: Date.now()
     };
-
     await this.ctx.storage.put("rooms", this.rooms);
     return code;
   }
@@ -1305,7 +1081,6 @@ export class GameRoom extends DurableObject {
         this.moveSequence = Number(saved.moveSequence) || 0;
         this.tttPlayers = new Map(Array.isArray(saved.tttPlayers) ? saved.tttPlayers : []);
       }
-
       for (const socket of this.ctx.getWebSockets()) {
         const attachment = socket.deserializeAttachment();
         if (attachment?.playerId) {
@@ -1357,11 +1132,7 @@ export class GameRoom extends DurableObject {
       const attachment = socket.deserializeAttachment();
       if (!attachment?.playerId) continue;
       const existingState = attachment.state || this.defaultPlayerState();
-      this.send(server, {
-        type: "existingPlayer",
-        id: attachment.playerId,
-        ...existingState
-      });
+      this.send(server, { type: "existingPlayer", id: attachment.playerId, ...existingState });
     }
 
     this.broadcast({
@@ -1470,20 +1241,10 @@ export class GameRoom extends DurableObject {
     }
 
     if (data.type === "quickMessage") {
-      const rawText = typeof data.message === "string"
-        ? data.message
-        : typeof data.text === "string"
-          ? data.text
-          : "";
+      const rawText = typeof data.message === "string" ? data.message : typeof data.text === "string" ? data.text : "";
       const cleanMessage = rawText.trim().slice(0, 120);
       if (!cleanMessage) return;
-      this.broadcast({
-        type: "quickMessage",
-        id: playerId,
-        from: playerId,
-        senderId: playerId,
-        message: cleanMessage
-      }, socket);
+      this.broadcast({ type: "quickMessage", id: playerId, from: playerId, senderId: playerId, message: cleanMessage }, socket);
       return;
     }
 
@@ -1494,18 +1255,13 @@ export class GameRoom extends DurableObject {
       const rotation = Number(data.rotation);
       if (![x, y, z, rotation].every(Number.isFinite)) return;
       if ([x, y, z, rotation].some((value) => Math.abs(value) > 1e5)) return;
-
       const previous = this.playerStates.get(playerId) || this.defaultPlayerState();
       const state = { x, y, z, rotation, micActive: previous.micActive };
       this.playerStates.set(playerId, state);
       socket.serializeAttachment({ playerId, state });
-
       const clientTime = Number(data.t);
-      const timestamp = Number.isFinite(clientTime) && Math.abs(Date.now() - clientTime) < 6e4
-        ? clientTime
-        : Date.now();
+      const timestamp = Number.isFinite(clientTime) && Math.abs(Date.now() - clientTime) < 6e4 ? clientTime : Date.now();
       const sequence = ++this.moveSequence;
-
       this.broadcast({
         type: "playerMove",
         id: playerId,
@@ -1534,7 +1290,6 @@ export class GameRoom extends DurableObject {
       const mark = usedMarks.has("X") ? "O" : "X";
       const existingPlayerIds = Array.from(this.tttPlayers.keys()).filter((id) => id !== playerId);
       this.tttPlayers.set(playerId, { id: playerId, name: cleanName, mark });
-
       await this.persistGameState();
       this.send(socket, { type: "joined-room", id: playerId, mark, existingPlayerIds });
       this.broadcast({ type: "room-state", state: await this.getRoomSnapshot() });
@@ -1547,13 +1302,11 @@ export class GameRoom extends DurableObject {
       if (!player || this.winner || this.draw || this.tttPlayers.size < 2) return;
       if (player.mark !== this.turn) return;
       if (!Number.isInteger(index) || index < 0 || index > 8 || this.board[index] !== null) return;
-
       this.board[index] = player.mark;
       this.evaluateBoard();
       if (!this.winner && !this.draw) {
         this.turn = this.turn === "X" ? "O" : "X";
       }
-
       await this.persistGameState();
       this.broadcast({ type: "room-state", state: await this.getRoomSnapshot() });
       return;
@@ -1643,11 +1396,7 @@ export default {
     if ((url.pathname === "/turn-panel" || url.pathname === "/turn-panel.html") && request.method === "GET") {
       return new Response(buildTurnPanelHtml(), {
         status: 200,
-        headers: {
-          "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "no-store",
-          ...cors
-        }
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...cors }
       });
     }
 
@@ -1663,7 +1412,6 @@ export default {
         query.set("force", url.searchParams.get("force"));
       }
       const qs = query.toString();
-
       const response = await lobby.fetch(`https://lobby.internal/internal/ice-config${qs ? `?${qs}` : ""}`);
       const headers = new Headers(response.headers);
       for (const [key, value] of Object.entries(cors)) {
@@ -1722,25 +1470,21 @@ export default {
       if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
         return new Response("Use WebSocket.", { status: 400, headers: cors });
       }
-
       const code = safeRoomName(url.searchParams.get("room")).toUpperCase();
       if (!code) {
         return new Response("Código da sala obrigatório.", { status: 400 });
       }
-
       const roomResponse = await lobby.fetch(
         `https://lobby.internal/internal/room?code=${encodeURIComponent(code)}`
       );
       if (!roomResponse.ok) {
         return new Response("Sala não encontrada.", { status: 404 });
       }
-
       const { room } = await roomResponse.json();
       const requestedRegion = url.searchParams.get("region");
       if (requestedRegion && normalizeRegion(requestedRegion) !== room.region) {
         return new Response("A região não corresponde à sala.", { status: 400 });
       }
-
       const id = env.GAME_ROOM.idFromName(code);
       const locationHint = room.region === "EU" ? "weur" : "sam";
       const gameRoom = env.GAME_ROOM.get(id, { locationHint });
@@ -1748,12 +1492,7 @@ export default {
     }
 
     if (url.pathname === "/health") {
-      return json({
-        ok: true,
-        service: "ONY Multiplayer",
-        regions: ["BR", "EU"],
-        maxPlayers: MAX_PLAYERS
-      }, 200, cors);
+      return json({ ok: true, service: "ONY Multiplayer", regions: ["BR", "EU"], maxPlayers: MAX_PLAYERS }, 200, cors);
     }
 
     return json({
